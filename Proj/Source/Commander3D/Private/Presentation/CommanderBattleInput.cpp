@@ -19,6 +19,7 @@ void UCommanderBattleInput::SetController(UCommanderBattleController* InControll
 {
 	Controller = InController;
 	ClearSelection();
+	ResetCursor();
 }
 
 bool UCommanderBattleInput::ClickCell(int32 X, int32 Y)
@@ -120,7 +121,94 @@ bool UCommanderBattleInput::EndPhase()
 		return false;
 	}
 	ClearSelection();
-	return Controller->EndPlayerPhase();
+	if (!Controller->EndPlayerPhase())
+	{
+		return false;
+	}
+	ResetCursor(); // the new player phase starts on a ready unit
+	return true;
+}
+
+bool UCommanderBattleInput::MoveCursor(int32 DX, int32 DY)
+{
+	return SetCursor(Cursor.X + DX, Cursor.Y + DY);
+}
+
+bool UCommanderBattleInput::SetCursor(int32 X, int32 Y)
+{
+	if (Controller == nullptr)
+	{
+		return false;
+	}
+	const FIntPoint Size = Controller->GetMapSize();
+	if (X < 0 || Y < 0 || X >= Size.X || Y >= Size.Y)
+	{
+		return false;
+	}
+	if (Cursor != FIntPoint(X, Y))
+	{
+		PutCursor(FIntPoint(X, Y));
+	}
+	return true;
+}
+
+bool UCommanderBattleInput::Confirm()
+{
+	return ClickCell(Cursor.X, Cursor.Y);
+}
+
+bool UCommanderBattleInput::CycleReadyUnit(int32 Dir)
+{
+	if (Controller == nullptr || !Controller->IsBattleRunning())
+	{
+		return false;
+	}
+	TArray<FIntPoint> Ready;
+	for (const FCommanderBattleUnitView& Unit : Controller->GetUnits())
+	{
+		if (Unit.bPlayer && !Unit.bHasActed)
+		{
+			Ready.Add(FIntPoint(Unit.X, Unit.Y));
+		}
+	}
+	if (Ready.IsEmpty())
+	{
+		return false;
+	}
+	const int32 Current = Ready.IndexOfByKey(Cursor);
+	int32 Next;
+	if (Current == INDEX_NONE)
+	{
+		Next = Dir >= 0 ? 0 : Ready.Num() - 1;
+	}
+	else
+	{
+		Next = (Current + (Dir >= 0 ? 1 : -1) + Ready.Num()) % Ready.Num();
+	}
+	PutCursor(Ready[Next]);
+	return true;
+}
+
+void UCommanderBattleInput::ResetCursor()
+{
+	if (Controller == nullptr)
+	{
+		return;
+	}
+	for (const FCommanderBattleUnitView& Unit : Controller->GetUnits())
+	{
+		if (Unit.bPlayer && !Unit.bHasActed)
+		{
+			PutCursor(FIntPoint(Unit.X, Unit.Y));
+			return;
+		}
+	}
+}
+
+void UCommanderBattleInput::PutCursor(const FIntPoint& Cell)
+{
+	Cursor = Cell;
+	OnCursorChanged.Broadcast();
 }
 
 void UCommanderBattleInput::Select(int32 UnitId, ECommanderInputState NewState)

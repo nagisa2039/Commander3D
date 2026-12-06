@@ -46,6 +46,35 @@ bool FCommanderBattleInputTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Idle at the start"), Input->GetState() == ECommanderInputState::Idle);
 	TestTrue(TEXT("Nothing highlighted"), Input->GetHighlightCells().IsEmpty());
 
+	// The in-game cursor (gamepad / keyboard / console): a second input attached after the battle began.
+	{
+		UCommanderBattleInput* Pad = NewObject<UCommanderBattleInput>(GameInstance);
+		Pad->SetController(Controller);
+		TestTrue(TEXT("Cursor starts on the first ready player unit"), Pad->GetCursor() == FIntPoint(0, 0));
+		TestFalse(TEXT("Cursor stops at the left edge"), Pad->MoveCursor(-1, 0));
+		TestFalse(TEXT("Cursor stops at the top edge"), Pad->MoveCursor(0, -1));
+		TestTrue(TEXT("Cursor moves right"), Pad->MoveCursor(1, 0));
+		TestTrue(TEXT("Cursor at (1, 0)"), Pad->GetCursor() == FIntPoint(1, 0));
+		const FIntPoint Size = Controller->GetMapSize();
+		TestTrue(TEXT("Cursor jumps to the far corner"), Pad->SetCursor(Size.X - 1, Size.Y - 1));
+		TestFalse(TEXT("Cursor stops at the right edge"), Pad->MoveCursor(1, 0));
+		TestFalse(TEXT("Cursor stops at the bottom edge"), Pad->MoveCursor(0, 1));
+		TestFalse(TEXT("Cursor cannot be set outside the map"), Pad->SetCursor(-1, 0));
+		TestTrue(TEXT("Cursor unchanged by a bad set"), Pad->GetCursor() == FIntPoint(Size.X - 1, Size.Y - 1));
+
+		TestTrue(TEXT("Next ready unit"), Pad->CycleReadyUnit(1));
+		TestTrue(TEXT("Cursor on unit 1"), Pad->GetCursor() == FIntPoint(0, 0));
+		TestTrue(TEXT("Next ready unit again"), Pad->CycleReadyUnit(1));
+		TestTrue(TEXT("Cursor on unit 2"), Pad->GetCursor() == FIntPoint(0, 2));
+		TestTrue(TEXT("Previous ready unit"), Pad->CycleReadyUnit(-1));
+		TestTrue(TEXT("Back on unit 1"), Pad->GetCursor() == FIntPoint(0, 0));
+
+		// Confirm = a click on the cursor cell.
+		TestTrue(TEXT("Confirm selects unit 1"), Pad->Confirm());
+		TestEqual(TEXT("Unit 1 selected through the cursor"), Pad->GetSelectedUnit(), 1);
+		TestTrue(TEXT("Cancel the cursor selection"), Pad->Cancel());
+	}
+
 	// Clicks that select nothing.
 	TestFalse(TEXT("Empty cell"), Input->ClickCell(3, 3));
 	TestFalse(TEXT("Enemy unit cannot be selected"), Input->ClickCell(4, 0));
@@ -84,6 +113,10 @@ bool FCommanderBattleInputTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Gold from the chest"), Controller->GetGold(), 1300);
 	TestTrue(TEXT("Idle after acting"), Input->GetState() == ECommanderInputState::Idle);
 	TestFalse(TEXT("A unit that has acted cannot be selected"), Input->ClickCell(2, 2));
+	TestTrue(TEXT("Cycling skips the unit that has acted"), Input->SetCursor(2, 2) && Input->CycleReadyUnit(1));
+	TestTrue(TEXT("Cursor on the only ready unit"), Input->GetCursor() == FIntPoint(0, 0));
+	TestTrue(TEXT("Cycling again stays on it"), Input->CycleReadyUnit(1));
+	TestTrue(TEXT("Still on unit 1"), Input->GetCursor() == FIntPoint(0, 0));
 
 	// Unit 1 stays where it is (click itself), cancels, is picked again (already moved), then waits by clicking itself.
 	TestTrue(TEXT("Select unit 1"), Input->ClickCell(0, 0));
@@ -103,6 +136,12 @@ bool FCommanderBattleInputTest::RunTest(const FString& Parameters)
 	// End the phase from a selection: the selection is dropped and the enemy phase is played.
 	TestTrue(TEXT("End the player phase"), Input->EndPhase());
 	TestTrue(TEXT("Idle after the phase"), Input->GetState() == ECommanderInputState::Idle && Input->GetHighlightCells().IsEmpty());
+	if (Controller->IsBattleRunning())
+	{
+		const FCommanderBattleUnitView* AtCursor = Controller->GetUnits().FindByPredicate([Input](const FCommanderBattleUnitView& Unit)
+			{ return Unit.X == Input->GetCursor().X && Unit.Y == Input->GetCursor().Y; });
+		TestTrue(TEXT("New phase: cursor on a ready player unit"), AtCursor != nullptr && AtCursor->bPlayer && !AtCursor->bHasActed);
+	}
 
 	// Turn 2 (if the battle goes on): attack by clicking a highlighted enemy, when one is in reach without moving.
 	if (Controller->IsBattleRunning())

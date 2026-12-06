@@ -67,6 +67,7 @@ Tests (after `CommanderTests` exists, unverified): `UnrealEditor-Cmd.exe <uproje
 
 - `unreal` (official MCP, HTTP localhost:8000, only while the editor runs) and `unreal-tools` (UnrealEngineMCP; launch/close editor, status, crash report) are registered in root `.mcp.json`. The ClaudeBridge plugin is in `Proj/Plugins/ClaudeBridge`.
 - Usage guide (generated): @Proj/CLAUDE.md. Start with `project_status`; launch with `editor_launch`. C++ build/debug is the `vs-debugger` MCP's job, not these.
+- Playing the battle in PIE: drive the in-game cursor with console commands (`CommanderCursor DX DY`, `CommanderCursorTo X Y`, `CommanderConfirm`, `CommanderNextUnit`, `CommanderWait`, `CommanderEndPhase`, `CommanderStatus`) via `RunConsoleCommand` (target "pie"), not mouse coordinates. Each prints a `[Cursor]` line with the cell, the unit there, the state and the cells a confirm accepts. Details: `.claude/knowledge/phase8-battle-input.md`.
 
 ## Progress
 

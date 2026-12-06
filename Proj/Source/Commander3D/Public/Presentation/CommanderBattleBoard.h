@@ -43,6 +43,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Commander|Battle")
 	void HighlightCells(const TArray<FIntPoint>& Cells);
 
+	// Shows the in-game cursor frame on a cell; a negative cell hides it.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Battle")
+	void SetCursorCell(FIntPoint Cell);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Commander|Battle")
 	float CellSize = 100.f;
 
@@ -70,6 +74,9 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> DynamicPieces; // units, chests, shops, highlights: rebuilt on every change
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CursorPieces; // the cursor frame: built once, moved by SetCursorCell
 
 	TArray<FIntPoint> Highlighted;
 };

@@ -66,9 +66,40 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Commander|Input")
 	FCommanderInputChangedSignature OnSelectionChanged;
 
+	// --- In-game cursor (gamepad / keyboard / mouse hover / console all move it; Confirm acts on it) ---
+
+	// The cell the cursor points at.
+	UFUNCTION(BlueprintPure, Category = "Commander|Input")
+	FIntPoint GetCursor() const { return Cursor; }
+
+	// Moves the cursor by a step, staying inside the map. False if it could not move.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Input")
+	bool MoveCursor(int32 DX, int32 DY);
+
+	// Puts the cursor on a cell of the map. False (and no change) outside the map.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Input")
+	bool SetCursor(int32 X, int32 Y);
+
+	// A click on the cursor cell (select / move / attack / wait), see ClickCell.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Input")
+	bool Confirm();
+
+	// Moves the cursor to the next (Dir > 0) or previous (Dir < 0) player unit that can still act.
+	// False if there is none.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Input")
+	bool CycleReadyUnit(int32 Dir);
+
+	// Puts the cursor on the first player unit that can still act (if any).
+	UFUNCTION(BlueprintCallable, Category = "Commander|Input")
+	void ResetCursor();
+
+	UPROPERTY(BlueprintAssignable, Category = "Commander|Input")
+	FCommanderInputChangedSignature OnCursorChanged;
+
 private:
 	void Select(int32 UnitId, ECommanderInputState NewState);
 	void ClearSelection();
+	void PutCursor(const FIntPoint& Cell);
 
 	UPROPERTY()
 	TObjectPtr<UCommanderBattleController> Controller;
@@ -76,4 +107,5 @@ private:
 	ECommanderInputState State = ECommanderInputState::Idle;
 	int32 SelectedUnit = -1;
 	TArray<FIntPoint> Highlight;
+	FIntPoint Cursor = FIntPoint::ZeroValue;
 };

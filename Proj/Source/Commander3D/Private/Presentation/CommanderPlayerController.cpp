@@ -9,6 +9,12 @@
 #include "Presentation/CommanderBattleBoard.h"
 #include "Presentation/CommanderBattleInput.h"
 
+namespace
+{
+	// On-screen message key of the status line (replaced in place instead of scrolling).
+	constexpr uint64 StatusMessageKey = 0xC0111A4D;
+}
+
 ACommanderPlayerController::ACommanderPlayerController()
 {
 	bShowMouseCursor = true;
@@ -37,11 +43,118 @@ void ACommanderPlayerController::BeginPlay()
 void ACommanderPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	// Mouse.
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ACommanderPlayerController::OnSelectPressed);
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ACommanderPlayerController::CommanderCancel);
-	InputComponent->BindKey(EKeys::W, IE_Pressed, this, &ACommanderPlayerController::CommanderWait);
-	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACommanderPlayerController::CommanderChest);
-	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ACommanderPlayerController::CommanderEndPhase);
+	// Gamepad and keyboard (cursor movement is polled in PlayerTick so that held directions repeat).
+	// Escape is left alone: in PIE it ends the play session.
+	InputComponent->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &ACommanderPlayerController::OnConfirmPressed);
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ACommanderPlayerController::OnConfirmPressed);
+	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACommanderPlayerController::OnConfirmPressed);
+	InputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &ACommanderPlayerController::OnCancelPressed);
+	InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ACommanderPlayerController::OnCancelPressed);
+	InputComponent->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &ACommanderPlayerController::OnWaitPressed);
+	InputComponent->BindKey(EKeys::W, IE_Pressed, this, &ACommanderPlayerController::OnWaitPressed);
+	InputComponent->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &ACommanderPlayerController::OnChestPressed);
+	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACommanderPlayerController::OnChestPressed);
+	InputComponent->BindKey(EKeys::Gamepad_Special_Right, IE_Pressed, this, &ACommanderPlayerController::OnEndPhasePressed);
+	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ACommanderPlayerController::OnEndPhasePressed);
+	InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ACommanderPlayerController::OnNextUnitPressed);
+	InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ACommanderPlayerController::OnPrevUnitPressed);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ACommanderPlayerController::OnTabPressed);
+}
+
+void ACommanderPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (BattleInput == nullptr)
+	{
+		return;
+	}
+
+	// Held direction (stick / d-pad / arrows): step at once, then repeat after a delay.
+	const FIntPoint Direction = ReadDirection();
+	if (Direction != FIntPoint::ZeroValue)
+	{
+		bool bStep = false;
+		if (Direction != HeldDirection)
+		{
+			bStep = true;
+			RepeatTimer = CursorRepeatDelay;
+		}
+		else
+		{
+			RepeatTimer -= DeltaTime;
+			if (RepeatTimer <= 0.f)
+			{
+				bStep = true;
+				RepeatTimer = FMath::Max(RepeatTimer + CursorRepeatInterval, 0.f);
+			}
+		}
+		if (bStep)
+		{
+			UsePadOrKeys();
+			BattleInput->MoveCursor(Direction.X, Direction.Y);
+		}
+	}
+	HeldDirection = Direction;
+
+	// The mouse takes the cursor only while it moves, so a resting mouse never fights the pad.
+	float MouseX = 0.f;
+	float MouseY = 0.f;
+	if (GetMousePosition(MouseX, MouseY))
+	{
+		const FVector2D Position(MouseX, MouseY);
+		if (LastMousePosition.X >= 0.f && FVector2D::DistSquared(Position, LastMousePosition) > 4.f)
+		{
+			bShowMouseCursor = true;
+			FIntPoint Cell;
+			if (CellUnderMouse(Cell))
+			{
+				BattleInput->SetCursor(Cell.X, Cell.Y);
+			}
+		}
+		LastMousePosition = Position;
+	}
+}
+
+FIntPoint ACommanderPlayerController::ReadDirection() const
+{
+	const float StickX = GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+	const float StickY = GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
+	// The camera looks along -Y with X to the right, so screen "up" is row - 1.
+	const bool bLeft = IsInputKeyDown(EKeys::Left) || IsInputKeyDown(EKeys::Gamepad_DPad_Left) || StickX < -StickThreshold;
+	const bool bRight = IsInputKeyDown(EKeys::Right) || IsInputKeyDown(EKeys::Gamepad_DPad_Right) || StickX > StickThreshold;
+	const bool bUp = IsInputKeyDown(EKeys::Up) || IsInputKeyDown(EKeys::Gamepad_DPad_Up) || StickY > StickThreshold;
+	const bool bDown = IsInputKeyDown(EKeys::Down) || IsInputKeyDown(EKeys::Gamepad_DPad_Down) || StickY < -StickThreshold;
+	return FIntPoint((bRight ? 1 : 0) - (bLeft ? 1 : 0), (bDown ? 1 : 0) - (bUp ? 1 : 0));
+}
+
+bool ACommanderPlayerController::CellUnderMouse(FIntPoint& OutCell) const
+{
+	if (Board == nullptr)
+	{
+		return false;
+	}
+	FVector Origin;
+	FVector Direction;
+	if (!DeprojectMousePositionToWorld(Origin, Direction) || FMath::IsNearlyZero(Direction.Z))
+	{
+		return false;
+	}
+	// The tiles' top face lies on the board's horizontal plane.
+	const float T = (Board->GetActorLocation().Z - Origin.Z) / Direction.Z;
+	if (T <= 0.f)
+	{
+		return false;
+	}
+	OutCell = Board->WorldToCell(Origin + Direction * T);
+	return OutCell.X >= 0;
+}
+
+void ACommanderPlayerController::UsePadOrKeys()
+{
+	bShowMouseCursor = false;
 }
 
 void ACommanderPlayerController::AttachToBoard(ACommanderBattleBoard* InBoard)
@@ -55,6 +168,7 @@ void ACommanderPlayerController::AttachToBoard(ACommanderBattleBoard* InBoard)
 	{
 		BattleInput = NewObject<UCommanderBattleInput>(this);
 		BattleInput->OnSelectionChanged.AddDynamic(this, &ACommanderPlayerController::HandleSelectionChanged);
+		BattleInput->OnCursorChanged.AddDynamic(this, &ACommanderPlayerController::HandleCursorChanged);
 	}
 	UCommanderBattleController* Battle = Board->GetController();
 	BattleInput->SetController(Battle);
@@ -62,7 +176,8 @@ void ACommanderPlayerController::AttachToBoard(ACommanderBattleBoard* InBoard)
 	Battle->OnLog.AddUniqueDynamic(this, &ACommanderPlayerController::HandleLog);
 	Battle->OnFinished.AddUniqueDynamic(this, &ACommanderPlayerController::HandleFinished);
 	HandleBattleChanged();
-	ShowMessage(TEXT("Left click: select / move / attack (click the unit itself to wait). Right click: cancel. C: chest. E: end phase."), FColor::White);
+	HandleCursorChanged();
+	ShowMessage(TEXT("Move the cursor: stick / d-pad / arrows / mouse. Confirm: A / Enter / left click. Cancel: B / Backspace / right click. Wait: X / W. Chest: Y / C. Next unit: RB / Tab. End phase: Menu / E."), FColor::White);
 }
 
 void ACommanderPlayerController::OnSelectPressed()
@@ -71,32 +186,78 @@ void ACommanderPlayerController::OnSelectPressed()
 	{
 		return;
 	}
-	FVector Origin;
-	FVector Direction;
-	if (!DeprojectMousePositionToWorld(Origin, Direction) || FMath::IsNearlyZero(Direction.Z))
-	{
-		return;
-	}
-	// The tiles' top face lies on the board's horizontal plane.
-	const float T = (Board->GetActorLocation().Z - Origin.Z) / Direction.Z;
-	if (T <= 0.f)
-	{
-		return;
-	}
-	const FIntPoint Cell = Board->WorldToCell(Origin + Direction * T);
-	if (Cell.X < 0)
+	bShowMouseCursor = true;
+	FIntPoint Cell;
+	if (!CellUnderMouse(Cell))
 	{
 		BattleInput->Cancel();
 		return;
 	}
-	CommanderClick(Cell.X, Cell.Y);
+	BattleInput->SetCursor(Cell.X, Cell.Y);
+	CommanderConfirm();
+}
+
+void ACommanderPlayerController::OnConfirmPressed()
+{
+	UsePadOrKeys();
+	CommanderConfirm();
+}
+
+void ACommanderPlayerController::OnCancelPressed()
+{
+	UsePadOrKeys();
+	CommanderCancel();
+}
+
+void ACommanderPlayerController::OnWaitPressed()
+{
+	UsePadOrKeys();
+	CommanderWait();
+}
+
+void ACommanderPlayerController::OnChestPressed()
+{
+	UsePadOrKeys();
+	CommanderChest();
+}
+
+void ACommanderPlayerController::OnEndPhasePressed()
+{
+	UsePadOrKeys();
+	CommanderEndPhase();
+}
+
+void ACommanderPlayerController::OnNextUnitPressed()
+{
+	UsePadOrKeys();
+	CommanderNextUnit();
+}
+
+void ACommanderPlayerController::OnPrevUnitPressed()
+{
+	UsePadOrKeys();
+	CommanderPrevUnit();
+}
+
+void ACommanderPlayerController::OnTabPressed()
+{
+	if (IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift))
+	{
+		OnPrevUnitPressed();
+	}
+	else
+	{
+		OnNextUnitPressed();
+	}
 }
 
 void ACommanderPlayerController::CommanderClick(int32 X, int32 Y)
 {
 	if (BattleInput != nullptr)
 	{
-		BattleInput->ClickCell(X, Y);
+		BattleInput->SetCursor(X, Y);
+		const bool bDone = BattleInput->ClickCell(X, Y);
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] click (%d,%d) -> %s | %s"), X, Y, bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
 	}
 }
 
@@ -104,7 +265,8 @@ void ACommanderPlayerController::CommanderCancel()
 {
 	if (BattleInput != nullptr)
 	{
-		BattleInput->Cancel();
+		const bool bDone = BattleInput->Cancel();
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] cancel -> %s | %s"), bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
 	}
 }
 
@@ -112,23 +274,148 @@ void ACommanderPlayerController::CommanderWait()
 {
 	if (BattleInput != nullptr)
 	{
-		BattleInput->WaitSelected();
+		const bool bDone = BattleInput->WaitSelected();
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] wait -> %s | %s"), bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
 	}
 }
 
 void ACommanderPlayerController::CommanderChest()
 {
-	if (BattleInput != nullptr && !BattleInput->OpenChestSelected())
+	if (BattleInput == nullptr)
+	{
+		return;
+	}
+	const bool bDone = BattleInput->OpenChestSelected();
+	if (!bDone)
 	{
 		ShowMessage(TEXT("No chest to open."), FColor::Silver);
 	}
+	UE_LOG(LogTemp, Display, TEXT("[Cursor] chest -> %s | %s"), bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
 }
 
 void ACommanderPlayerController::CommanderEndPhase()
 {
-	if (BattleInput != nullptr && BattleInput->EndPhase() && Board != nullptr && Board->GetController()->IsBattleRunning())
+	if (BattleInput == nullptr)
+	{
+		return;
+	}
+	const bool bDone = BattleInput->EndPhase();
+	if (bDone && Board != nullptr && Board->GetController()->IsBattleRunning())
 	{
 		ShowMessage(FString::Printf(TEXT("Turn %d"), Board->GetController()->GetTurn()), FColor::Cyan);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[Cursor] end phase -> %s | %s"), bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
+}
+
+void ACommanderPlayerController::CommanderCursor(int32 DX, int32 DY)
+{
+	if (BattleInput != nullptr)
+	{
+		const bool bDone = BattleInput->MoveCursor(DX, DY);
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] move %d %d -> %s | %s"), DX, DY, bDone ? TEXT("ok") : TEXT("blocked"), *DescribeStatus());
+	}
+}
+
+void ACommanderPlayerController::CommanderCursorTo(int32 X, int32 Y)
+{
+	if (BattleInput != nullptr)
+	{
+		const bool bDone = BattleInput->SetCursor(X, Y);
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] to (%d,%d) -> %s | %s"), X, Y, bDone ? TEXT("ok") : TEXT("outside"), *DescribeStatus());
+	}
+}
+
+void ACommanderPlayerController::CommanderConfirm()
+{
+	if (BattleInput != nullptr)
+	{
+		const bool bDone = BattleInput->Confirm();
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] confirm -> %s | %s"), bDone ? TEXT("ok") : TEXT("ignored"), *DescribeStatus());
+	}
+}
+
+void ACommanderPlayerController::CommanderNextUnit()
+{
+	if (BattleInput != nullptr)
+	{
+		const bool bDone = BattleInput->CycleReadyUnit(1);
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] next unit -> %s | %s"), bDone ? TEXT("ok") : TEXT("none"), *DescribeStatus());
+	}
+}
+
+void ACommanderPlayerController::CommanderPrevUnit()
+{
+	if (BattleInput != nullptr)
+	{
+		const bool bDone = BattleInput->CycleReadyUnit(-1);
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] prev unit -> %s | %s"), bDone ? TEXT("ok") : TEXT("none"), *DescribeStatus());
+	}
+}
+
+void ACommanderPlayerController::CommanderStatus()
+{
+	LogStatus();
+}
+
+FString ACommanderPlayerController::DescribeStatus() const
+{
+	if (Board == nullptr || BattleInput == nullptr || Board->GetController() == nullptr)
+	{
+		return TEXT("no battle");
+	}
+	const UCommanderBattleController* Battle = Board->GetController();
+	const FIntPoint Cursor = BattleInput->GetCursor();
+
+	FString UnitText = TEXT("empty");
+	const TArray<FCommanderBattleUnitView> Units = Battle->GetUnits();
+	if (const FCommanderBattleUnitView* Unit = Units.FindByPredicate([&Cursor](const FCommanderBattleUnitView& View) { return View.X == Cursor.X && View.Y == Cursor.Y; }))
+	{
+		UnitText = FString::Printf(TEXT("%s #%d HP %d/%d%s"), Unit->bPlayer ? TEXT("player") : (Unit->bBoss ? TEXT("boss") : TEXT("enemy")),
+			Unit->Id, Unit->Hp, Unit->MaxHp, Unit->bHasActed ? TEXT(" acted") : (Unit->bHasMoved ? TEXT(" moved") : TEXT("")));
+	}
+
+	FString StateText = TEXT("idle");
+	switch (BattleInput->GetState())
+	{
+	case ECommanderInputState::Idle: break;
+	case ECommanderInputState::UnitSelected: StateText = FString::Printf(TEXT("selected #%d"), BattleInput->GetSelectedUnit()); break;
+	case ECommanderInputState::UnitMoved: StateText = FString::Printf(TEXT("moved #%d"), BattleInput->GetSelectedUnit()); break;
+	}
+
+	// The highlighted cells (movable cells when selected, attackable enemies after moving), so that a console user
+	// knows which cells a confirm will accept.
+	if (BattleInput->GetState() != ECommanderInputState::Idle)
+	{
+		StateText += BattleInput->GetState() == ECommanderInputState::UnitSelected ? TEXT(" move-to") : TEXT(" targets");
+		const TArray<FIntPoint> Marks = BattleInput->GetHighlightCells();
+		if (Marks.IsEmpty())
+		{
+			StateText += TEXT(" none");
+		}
+		for (const FIntPoint& Mark : Marks)
+		{
+			StateText += FString::Printf(TEXT(" (%d,%d)"), Mark.X, Mark.Y);
+		}
+	}
+
+	const TCHAR* Phase = !Battle->IsBattleRunning() ? TEXT("over") : (Battle->IsPlayerPhase() ? TEXT("player") : TEXT("enemy"));
+	return FString::Printf(TEXT("cursor (%d,%d) %s | state %s | turn %d %s phase"), Cursor.X, Cursor.Y, *UnitText, *StateText, Battle->GetTurn(), Phase);
+}
+
+void ACommanderPlayerController::LogStatus() const
+{
+	UE_LOG(LogTemp, Display, TEXT("[Cursor] %s"), *DescribeStatus());
+}
+
+void ACommanderPlayerController::HandleCursorChanged()
+{
+	if (Board != nullptr && BattleInput != nullptr)
+	{
+		Board->SetCursorCell(BattleInput->GetCursor());
+	}
+	if (GEngine != nullptr)
+	{
+		GEngine->AddOnScreenDebugMessage(StatusMessageKey, 1.0e6f, FColor::White, DescribeStatus());
 	}
 }
 
@@ -138,11 +425,16 @@ void ACommanderPlayerController::HandleSelectionChanged()
 	{
 		Board->HighlightCells(BattleInput->GetHighlightCells());
 	}
+	HandleCursorChanged();
 }
 
 void ACommanderPlayerController::HandleBattleChanged()
 {
 	FrameBoard();
+	if (BattleInput != nullptr)
+	{
+		HandleCursorChanged(); // the unit under the cursor may have changed
+	}
 }
 
 void ACommanderPlayerController::HandleLog(const FString& Text)

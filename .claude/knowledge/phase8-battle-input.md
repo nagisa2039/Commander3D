@@ -42,7 +42,56 @@ the editor* counts as "handle binary assets in the editor" under rule 7; saving 
   right unit and moves to the clicked cell (deprojection OK), right click cancels, C opens the chest, W waits, E ends the
   phase. Legacy `BindKey` works under Enhanced Input. No warnings in the log.
 
+## Phase 8i: in-game cursor and gamepad (2026-12-06)
+Every device moves one cell cursor; "confirm" = `ClickCell(cursor)`. Claude drives the same cursor through console
+commands instead of mouse coordinates.
+- `UCommanderBattleInput`: `GetCursor`, `MoveCursor(DX, DY)` / `SetCursor(X, Y)` (stay inside the map, false otherwise),
+  `Confirm`, `CycleReadyUnit(Dir)` (player units that have not acted, wraps), `ResetCursor` (first ready player unit;
+  called by `SetController` and after a successful `EndPhase`), `OnCursorChanged`. UI state only, no rule.
+  Test `Commander3D.Presentation.BattleInput` extended first (failed against stubs, then green).
+- `ACommanderBattleBoard::SetCursorCell`: yellow frame of 4 thin bars, built once and only moved (not part of `Redraw`).
+- `ACommanderPlayerController` (legacy `BindKey`, no new asset):
+
+  | action | gamepad | keyboard | mouse |
+  |---|---|---|---|
+  | move cursor | left stick / d-pad | arrows | hover (only while the mouse moves) |
+  | confirm | A | Enter / Space | left click |
+  | cancel | B | Backspace (not Esc: ends PIE) | right click |
+  | wait / chest | X / Y | W / C | - |
+  | next / prev ready unit | RB / LB | Tab / Shift+Tab | - |
+  | end phase | Menu | E | - |
+
+  Directions are polled in `PlayerTick` (stick threshold 0.5) and repeat after 0.25 s every 0.08 s. Screen up = row - 1
+  (camera looks along -Y). Pad / key input hides the OS cursor; moving the mouse shows it again. A resting mouse never
+  takes the cursor.
+- Status line (on-screen, fixed key, replaced in place) and `LogTemp` line:
+  `[Cursor] <command> -> ok|ignored|blocked | cursor (x,y) <unit> | state <idle|selected #id move-to (x,y)...|moved #id targets (x,y)...> | turn N <player|enemy|over> phase`.
+  The highlighted cells are listed so a console user knows which cells a confirm accepts.
+- Console: `CommanderCursor DX DY`, `CommanderCursorTo X Y`, `CommanderConfirm`, `CommanderNextUnit`, `CommanderPrevUnit`,
+  `CommanderStatus` (+ the older `CommanderClick` (now also moves the cursor), `CommanderCancel`, `CommanderWait`,
+  `CommanderChest`, `CommanderEndPhase`). `ClaudeBridge.RunConsoleCommand` (target "pie") returns the `[Cursor]` line
+  in `logLines`, so no separate `ReadLog` is needed.
+
+### Verified (2026-12-06)
+- Automation `Commander3D` 20/20, CTest 21/21, CheckDomainPurity OK, Commander3DEditor build OK (before the
+  move-to/targets part of the status line).
+- PIE, console only: next unit -> select -> cursor move -> move -> chest; select -> move next to the boss -> attack
+  (targets listed, hit logged). Cursor frame and status line visible on screen.
+- PIE, real keyboard / mouse (computer-use): Tab, Enter (select, move, wait on itself), Down, held Right (repeats, stops
+  at the map edge), mouse hover moves the cursor, E ends the phase and turn 2 starts with the cursor on a ready unit.
+  No warnings in the log.
+- The move-to/targets status text was added afterwards (checked in PIE with Live Coding); after closing the editor,
+  Commander3DEditor build OK and Automation `Commander3D` 20/20 on the final source.
+- UNVERIFIED: a real gamepad (Claude cannot press one).
+
 ## Notes
+- Live Coding through MCP: toolset `LiveCodingToolset.LiveCodingToolset`, tool `CompileLiveCoding` (the generated
+  `Proj/CLAUDE.md` says `LiveCodingToolset.CompileLiveCoding`, which is "not found"). After a Live Coding compile, UBT
+  refuses to build until the editor exits.
+- computer-use `open_application("Unrealeditor")` starts a *new*, empty editor (project browser) when the project's
+  editor is not the one it finds; that stray instance also holds Live Coding and blocks UBT. Bring the editor forward
+  some other way (e.g. click its taskbar window) or check for extra `UnrealEditor.exe` processes afterwards.
 - `CaptureViewport` captures the editor world, not the PIE view; to see PIE use a desktop screenshot (computer-use, `unrealeditor.exe`, monitor "BenQ GL2460").
 - `Proj/Saved/Logs` is denied to Claude; write test logs with `-abslog=<.claude/temp/...>`.
-- Not done: HUD / unit info / menus (WBP_*), retry / next chapter after the result, animation, title & preparation flow.
+- Not done: HUD / unit info / menus (WBP_*), retry / next chapter after the result, animation, title & preparation flow,
+  camera scrolling for maps larger than the screen.

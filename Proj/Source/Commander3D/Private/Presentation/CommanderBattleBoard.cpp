@@ -65,6 +65,33 @@ void ACommanderBattleBoard::HighlightCells(const TArray<FIntPoint>& Cells)
 	Redraw();
 }
 
+void ACommanderBattleBoard::SetCursorCell(FIntPoint Cell)
+{
+	if (CubeMesh == nullptr)
+	{
+		return;
+	}
+	const float Unit = CellSize / 100.f;
+	if (CursorPieces.IsEmpty())
+	{
+		// A yellow frame of four thin bars: built once, then only moved.
+		const FLinearColor Color(1.f, 0.85f, 0.1f);
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const bool bAlongX = Side < 2;
+			CursorPieces.Add(MakePiece(CubeMesh, FVector::ZeroVector, bAlongX ? FVector(1.f * Unit, 0.08f * Unit, 0.04f * Unit) : FVector(0.08f * Unit, 1.f * Unit, 0.04f * Unit), Color));
+		}
+	}
+	const FVector Centre = CellToWorld(Cell.X, Cell.Y) + FVector(0, 0, 3.f);
+	const float Half = CellSize * 0.46f;
+	const FVector Offsets[4] = {FVector(0, -Half, 0), FVector(0, Half, 0), FVector(-Half, 0, 0), FVector(Half, 0, 0)};
+	for (int32 Side = 0; Side < CursorPieces.Num(); ++Side)
+	{
+		CursorPieces[Side]->SetWorldLocation(Centre + GetActorRotation().RotateVector(Offsets[Side]));
+		CursorPieces[Side]->SetVisibility(Cell.X >= 0);
+	}
+}
+
 UStaticMeshComponent* ACommanderBattleBoard::MakePiece(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale, const FLinearColor& Color)
 {
 	UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
