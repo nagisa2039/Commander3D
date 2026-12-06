@@ -3,9 +3,9 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
-#include "CommanderBattleInput.generated.h"
+#include "Presentation/CommanderBattleController.h"
 
-class UCommanderBattleController;
+#include "CommanderBattleInput.generated.h"
 
 UENUM(BlueprintType)
 enum class ECommanderInputState : uint8
@@ -13,6 +13,7 @@ enum class ECommanderInputState : uint8
 	Idle,         // nothing selected
 	UnitSelected, // a player unit is selected; its movable cells are shown
 	UnitMoved,    // the selected unit has moved; it may attack, open a chest or wait
+	BattleOver,   // the battle ended; nothing but "continue" (see CanContinue) is accepted
 };
 
 // The selection changed: refresh highlights / menus.
@@ -54,6 +55,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Commander|Input")
 	ECommanderInputState GetState() const { return State; }
+
+	// BattleOver and the campaign goes on (retry the lost chapter or play the next one). The screen that owns the
+	// World starts that battle; attach the controller again (SetController) once it runs.
+	UFUNCTION(BlueprintPure, Category = "Commander|Input")
+	bool CanContinue() const;
 
 	// -1 when nothing is selected.
 	UFUNCTION(BlueprintPure, Category = "Commander|Input")
@@ -97,6 +103,9 @@ public:
 	FCommanderInputChangedSignature OnCursorChanged;
 
 private:
+	UFUNCTION()
+	void HandleFinished(ECommanderBattleResult Result, ECommanderCampaignStep Step);
+
 	void Select(int32 UnitId, ECommanderInputState NewState);
 	void ClearSelection();
 	void PutCursor(const FIntPoint& Cell);

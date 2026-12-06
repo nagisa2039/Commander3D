@@ -17,9 +17,48 @@ namespace
 
 void UCommanderBattleInput::SetController(UCommanderBattleController* InController)
 {
+	if (Controller != nullptr)
+	{
+		Controller->OnFinished.RemoveDynamic(this, &UCommanderBattleInput::HandleFinished);
+	}
 	Controller = InController;
+	if (State == ECommanderInputState::BattleOver)
+	{
+		State = ECommanderInputState::Idle; // a new (or no) battle: start over
+		OnSelectionChanged.Broadcast();
+	}
 	ClearSelection();
+	if (Controller != nullptr)
+	{
+		Controller->OnFinished.AddUniqueDynamic(this, &UCommanderBattleInput::HandleFinished);
+		if (!Controller->IsBattleRunning() && Controller->GetResult() != ECommanderBattleResult::Ongoing)
+		{
+			HandleFinished(Controller->GetResult(), Controller->GetCampaignStep());
+		}
+	}
 	ResetCursor();
+}
+
+bool UCommanderBattleInput::CanContinue() const
+{
+	if (Controller == nullptr || State != ECommanderInputState::BattleOver)
+	{
+		return false;
+	}
+	const ECommanderCampaignStep Step = Controller->GetCampaignStep();
+	return Step == ECommanderCampaignStep::Retry || Step == ECommanderCampaignStep::NextChapter;
+}
+
+void UCommanderBattleInput::HandleFinished(ECommanderBattleResult Result, ECommanderCampaignStep Step)
+{
+	if (State == ECommanderInputState::BattleOver)
+	{
+		return;
+	}
+	State = ECommanderInputState::BattleOver;
+	SelectedUnit = -1;
+	Highlight.Reset();
+	OnSelectionChanged.Broadcast();
 }
 
 bool UCommanderBattleInput::ClickCell(int32 X, int32 Y)
@@ -86,7 +125,7 @@ bool UCommanderBattleInput::ClickCell(int32 X, int32 Y)
 
 bool UCommanderBattleInput::Cancel()
 {
-	if (State == ECommanderInputState::Idle)
+	if (State == ECommanderInputState::Idle || State == ECommanderInputState::BattleOver)
 	{
 		return false;
 	}
@@ -236,6 +275,10 @@ void UCommanderBattleInput::Select(int32 UnitId, ECommanderInputState NewState)
 
 void UCommanderBattleInput::ClearSelection()
 {
+	if (State == ECommanderInputState::BattleOver)
+	{
+		return; // nothing is selected after the end; only SetController leaves this state
+	}
 	const bool bChanged = State != ECommanderInputState::Idle || !Highlight.IsEmpty();
 	State = ECommanderInputState::Idle;
 	SelectedUnit = -1;

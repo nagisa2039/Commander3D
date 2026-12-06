@@ -31,6 +31,18 @@ void ACommanderBattleGameMode::StartPlay()
 		UE_LOG(LogCommanderGameMode, Error, TEXT("Could not start campaign '%s'."), *DevCampaignName);
 		return;
 	}
+	StartCampaignBattle();
+}
+
+bool ACommanderBattleGameMode::StartCampaignBattle()
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	UCommanderCampaignSubsystem* Campaign = GameInstance != nullptr ? GameInstance->GetSubsystem<UCommanderCampaignSubsystem>() : nullptr;
+	if (Campaign == nullptr || !Campaign->HasCampaign() || Campaign->IsCampaignFinished())
+	{
+		UE_LOG(LogCommanderGameMode, Warning, TEXT("No campaign chapter to play."));
+		return false;
+	}
 	if (Campaign->GetDeployedCount() == 0)
 	{
 		for (const FCommanderUnitView& Unit : Campaign->GetRoster())
@@ -47,13 +59,13 @@ void ACommanderBattleGameMode::StartPlay()
 	if (!BoardIt)
 	{
 		UE_LOG(LogCommanderGameMode, Warning, TEXT("No ACommanderBattleBoard in the level."));
-		return;
+		return false;
 	}
 	ACommanderBattleBoard* Board = *BoardIt;
 	if (!Board->StartBattle())
 	{
 		UE_LOG(LogCommanderGameMode, Error, TEXT("The battle could not start (campaign finished or nobody deployed)."));
-		return;
+		return false;
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -62,4 +74,5 @@ void ACommanderBattleGameMode::StartPlay()
 			Player->AttachToBoard(Board);
 		}
 	}
+	return true;
 }

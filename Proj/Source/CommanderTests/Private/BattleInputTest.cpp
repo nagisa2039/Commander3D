@@ -176,7 +176,33 @@ bool FCommanderBattleInputTest::RunTest(const FString& Parameters)
 		Input->EndPhase();
 	}
 	TestFalse(TEXT("Battle over"), Controller->IsBattleRunning());
+	TestTrue(TEXT("Battle-over state"), Input->GetState() == ECommanderInputState::BattleOver);
+	TestTrue(TEXT("Nothing highlighted after the end"), Input->GetHighlightCells().IsEmpty());
 	TestFalse(TEXT("No clicks after the end"), Input->ClickCell(0, 0));
 	TestFalse(TEXT("No end phase after the end"), Input->EndPhase());
+	TestFalse(TEXT("Cancel does not leave the battle-over state"), Input->Cancel());
+	TestTrue(TEXT("Still battle-over"), Input->GetState() == ECommanderInputState::BattleOver);
+
+	// What comes next follows the campaign: a lost chapter is retried, the cleared campaign has nothing left.
+	if (Controller->GetResult() == ECommanderBattleResult::Won)
+	{
+		TestFalse(TEXT("Campaign cleared: nothing to continue to"), Input->CanContinue());
+	}
+	else
+	{
+		TestTrue(TEXT("Lost: the chapter can be retried"), Input->CanContinue());
+		TestTrue(TEXT("The retry begins"), Controller->BeginBattle(Campaign));
+		Input->SetController(Controller);
+		TestTrue(TEXT("Idle again in the new battle"), Input->GetState() == ECommanderInputState::Idle);
+		TestFalse(TEXT("A running battle has nothing to continue to"), Input->CanContinue());
+		TestTrue(TEXT("Clicks work again"), Input->ClickCell(Input->GetCursor().X, Input->GetCursor().Y));
+	}
+
+	// A controller that never began a battle is not "over".
+	UCommanderBattleController* Unused = NewObject<UCommanderBattleController>(GameInstance);
+	UCommanderBattleInput* Late = NewObject<UCommanderBattleInput>(GameInstance);
+	Late->SetController(Unused);
+	TestTrue(TEXT("No battle yet: idle"), Late->GetState() == ECommanderInputState::Idle);
+	TestFalse(TEXT("No battle yet: nothing to continue to"), Late->CanContinue());
 	return true;
 }

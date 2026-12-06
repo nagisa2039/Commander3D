@@ -3,10 +3,12 @@
 #include "Camera/CameraActor.h"
 #include "Components/InputComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
 #include "Presentation/CommanderBattleBoard.h"
+#include "Presentation/CommanderBattleGameMode.h"
 #include "Presentation/CommanderBattleInput.h"
 
 namespace
@@ -159,10 +161,11 @@ void ACommanderPlayerController::UsePadOrKeys()
 
 void ACommanderPlayerController::AttachToBoard(ACommanderBattleBoard* InBoard)
 {
-	if (InBoard == nullptr || InBoard->GetController() == nullptr || Board == InBoard)
+	if (InBoard == nullptr || InBoard->GetController() == nullptr)
 	{
 		return;
 	}
+	const bool bFirstAttach = Board != InBoard; // attached again when the board starts the next battle
 	Board = InBoard;
 	if (BattleInput == nullptr)
 	{
@@ -175,8 +178,14 @@ void ACommanderPlayerController::AttachToBoard(ACommanderBattleBoard* InBoard)
 	Battle->OnChanged.AddUniqueDynamic(this, &ACommanderPlayerController::HandleBattleChanged);
 	Battle->OnLog.AddUniqueDynamic(this, &ACommanderPlayerController::HandleLog);
 	Battle->OnFinished.AddUniqueDynamic(this, &ACommanderPlayerController::HandleFinished);
+	HandleSelectionChanged(); // also refreshes the cursor frame and the status line
 	HandleBattleChanged();
-	HandleCursorChanged();
+	if (!bFirstAttach)
+	{
+		const UCommanderCampaignSubsystem* Campaign = GetGameInstance() != nullptr ? GetGameInstance()->GetSubsystem<UCommanderCampaignSubsystem>() : nullptr;
+		ShowMessage(FString::Printf(TEXT("%s - Turn %d"), Campaign != nullptr ? *Campaign->GetChapterName() : TEXT("Battle"), Battle->GetTurn()), FColor::Cyan);
+		return;
+	}
 	ShowMessage(TEXT("Move the cursor: stick / d-pad / arrows / mouse. Confirm: A / Enter / left click. Cancel: B / Backspace / right click. Wait: X / W. Chest: Y / C. Next unit: RB / Tab. End phase: Menu / E."), FColor::White);
 }
 
@@ -327,6 +336,11 @@ void ACommanderPlayerController::CommanderCursorTo(int32 X, int32 Y)
 
 void ACommanderPlayerController::CommanderConfirm()
 {
+	if (BattleInput != nullptr && BattleInput->GetState() == ECommanderInputState::BattleOver)
+	{
+		ContinueAfterBattle();
+		return;
+	}
 	if (BattleInput != nullptr)
 	{
 		const bool bDone = BattleInput->Confirm();
@@ -380,11 +394,15 @@ FString ACommanderPlayerController::DescribeStatus() const
 	case ECommanderInputState::Idle: break;
 	case ECommanderInputState::UnitSelected: StateText = FString::Printf(TEXT("selected #%d"), BattleInput->GetSelectedUnit()); break;
 	case ECommanderInputState::UnitMoved: StateText = FString::Printf(TEXT("moved #%d"), BattleInput->GetSelectedUnit()); break;
+	case ECommanderInputState::BattleOver:
+		StateText = FString::Printf(TEXT("over %s, %s"), Battle->GetResult() == ECommanderBattleResult::Won ? TEXT("won") : TEXT("lost"),
+			BattleInput->CanContinue() ? *DescribeNextStep(Battle->GetCampaignStep()) : TEXT("nothing to continue"));
+		break;
 	}
 
 	// The highlighted cells (movable cells when selected, attackable enemies after moving), so that a console user
 	// knows which cells a confirm will accept.
-	if (BattleInput->GetState() != ECommanderInputState::Idle)
+	if (BattleInput->GetState() == ECommanderInputState::UnitSelected || BattleInput->GetState() == ECommanderInputState::UnitMoved)
 	{
 		StateText += BattleInput->GetState() == ECommanderInputState::UnitSelected ? TEXT(" move-to") : TEXT(" targets");
 		const TArray<FIntPoint> Marks = BattleInput->GetHighlightCells();
@@ -444,7 +462,36 @@ void ACommanderPlayerController::HandleLog(const FString& Text)
 
 void ACommanderPlayerController::HandleFinished(ECommanderBattleResult Result, ECommanderCampaignStep Step)
 {
-	ShowMessage(Result == ECommanderBattleResult::Won ? TEXT("Victory!") : TEXT("Defeat..."), Result == ECommanderBattleResult::Won ? FColor::Green : FColor::Red);
+	const bool bWon = Result == ECommanderBattleResult::Won;
+	ShowMessage(FString::Printf(TEXT("%s %s"), bWon ? TEXT("Victory!") : TEXT("Defeat..."), *DescribeNextStep(Step)), bWon ? FColor::Green : FColor::Red);
+}
+
+FString ACommanderPlayerController::DescribeNextStep(ECommanderCampaignStep Step)
+{
+	switch (Step)
+	{
+	case ECommanderCampaignStep::Retry: return TEXT("Confirm to retry the chapter.");
+	case ECommanderCampaignStep::NextChapter: return TEXT("Confirm to go to the next chapter.");
+	case ECommanderCampaignStep::CampaignCleared: return TEXT("The campaign is cleared.");
+	case ECommanderCampaignStep::BattleOngoing: break;
+	}
+	return FString();
+}
+
+void ACommanderPlayerController::ContinueAfterBattle()
+{
+	if (BattleInput == nullptr || !BattleInput->CanContinue())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[Cursor] continue -> ignored | %s"), *DescribeStatus());
+		return;
+	}
+	ACommanderBattleGameMode* GameMode = GetWorld() != nullptr ? GetWorld()->GetAuthGameMode<ACommanderBattleGameMode>() : nullptr;
+	const bool bStarted = GameMode != nullptr && GameMode->StartCampaignBattle();
+	if (!bStarted)
+	{
+		ShowMessage(TEXT("The next battle could not start."), FColor::Red);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[Cursor] continue -> %s | %s"), bStarted ? TEXT("ok") : TEXT("failed"), *DescribeStatus());
 }
 
 void ACommanderPlayerController::FrameBoard()

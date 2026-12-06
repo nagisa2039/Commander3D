@@ -19,6 +19,12 @@ public:
 
 	virtual void StartPlay() override;
 
+	// Starts the campaign's current chapter on the level's board (deploying roster units first if nobody is deployed)
+	// and attaches the player controllers. Called when play starts and after a battle to retry / go on.
+	// False if no campaign runs, it is finished, or the battle could not start.
+	UFUNCTION(BlueprintCallable, Category = "Commander|Battle")
+	bool StartCampaignBattle();
+
 	// Campaign started when play begins without one (a file name under Data/Campaigns).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Commander|Development")
 	FString DevCampaignName = TEXT("test_campaign");

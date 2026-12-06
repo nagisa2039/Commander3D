@@ -24,6 +24,7 @@ class UCommanderBattleInput;
 // wait / chest    X / Y                W / C
 // next/prev unit  RB / LB              Tab / Shift+Tab
 // end phase       Menu                 E
+// After the battle, confirm retries the lost chapter or starts the next one (ACommanderBattleGameMode::StartCampaignBattle).
 // Held directions repeat (CursorRepeatDelay, then CursorRepeatInterval).
 //
 // Console (Claude / tests drive the same cursor; each prints a "[Cursor] ..." status line to LogTemp):
@@ -114,6 +115,10 @@ private:
 	bool CellUnderMouse(FIntPoint& OutCell) const;
 	FString DescribeStatus() const;
 	void LogStatus() const;
+	static FString DescribeNextStep(ECommanderCampaignStep Step);
+
+	// Confirm after the battle ended: the game mode starts the retry / next chapter when the campaign goes on.
+	void ContinueAfterBattle();
 
 	UFUNCTION()
 	void HandleCursorChanged();
