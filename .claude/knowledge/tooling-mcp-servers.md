@@ -24,7 +24,14 @@ Root `.mcp.json` (tracked) starts every server by command name; no machine-speci
 
 ## Verified (2026-12-06)
 - Both commands start over stdio with the `.mcp.json` settings (initialize + tools/list); `project_setup` dry run from the installed package finds its template and plugin; checkout mode still resolves the repository root.
-- UNVERIFIED: Claude Code's working directory for stdio servers (relative `UE_PROJECT=Proj` needs the repo root); VsDebugMcp EnvDTE/COM under the `net10.0` build (VS was not running: `list_vs_instances` = [] on old and new builds).
+- Claude Code (desktop app) starts stdio servers with cwd = the folder it was opened in (`C:\...\Commander3D`): the
+  vs-debugger MCP log (`%LOCALAPPDATA%\claude-cli-nodejs\Cache\<project>\mcp-logs-vs-debugger\*.jsonl`) shows the .NET
+  host's `Content root path` = that folder. So `UE_PROJECT=Proj` works when Claude Code is opened at the repo root
+  (opened in another folder, it would not).
+- VsDebugMcp `net10.0` build with VS 18 running `Commander3D.sln`: `list_vs_instances` (same result as the old
+  `-windows` build), `set_breakpoint` / `list_breakpoints` / `clear_breakpoints` all OK.
+- UNVERIFIED: debugging-session tools of the `net10.0` build (`launch`, `wait_for_break`, `get_locals`, stepping) — not
+  run (they start another editor under the debugger); first Claude Code start with the new `.mcp.json` (needs a restart).
 
 ## Not done
 - `git init` / GitHub for both repos; `npm publish`, `dotnet nuget push` (need the user's accounts); LICENSE file for `ue-mcp-server`.

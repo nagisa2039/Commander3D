@@ -38,7 +38,9 @@ the editor* counts as "handle binary assets in the editor" under rule 7; saving 
 - PIE: board, walls, costly terrain, units, chests, shop render; movable-cell highlight; move + chest (+300 gold);
   enemy phase; attack by clicks (select -> stay -> click enemy); defeat reported ("Defeat..."). No warnings in the log.
   Driven by the console exec commands through `ClaudeBridge.RunConsoleCommand` (target "pie").
-- **Unverified**: the real mouse path (deprojection and `BindKey` under Enhanced Input) and the keys W/C/E — not clicked by hand yet.
+- Real mouse / keys (2026-12-06, computer-use on the PIE viewport, BP_CommanderPlayerController): left click selects the
+  right unit and moves to the clicked cell (deprojection OK), right click cancels, C opens the chest, W waits, E ends the
+  phase. Legacy `BindKey` works under Enhanced Input. No warnings in the log.
 
 ## Notes
 - `CaptureViewport` captures the editor world, not the PIE view; to see PIE use a desktop screenshot (computer-use, `unrealeditor.exe`, monitor "BenQ GL2460").
