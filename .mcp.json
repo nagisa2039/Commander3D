@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "vs-debugger": {
+      "type": "stdio",
+      "command": "vsdebugmcp",
+      "args": [],
+      "env": {
+        "VSMCP_SOLUTION": "\\Commander3D.sln"
+      }
+    },
+    "unreal": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp"
+    },
+    "unreal-tools": {
+      "command": "cmd",
+      "args": ["/c", "ue-mcp-server"],
+      "env": {
+        "UE_PROJECT": "Proj"
+      }
+    }
+  }
+}

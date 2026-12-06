@@ -56,6 +56,18 @@ Tests (after `CommanderTests` exists, unverified): `UnrealEditor-Cmd.exe <uproje
 - `Config/DefaultGame.ini`: `ProjectID` only.
 - The editor rewrites `Proj/.vsconfig` and may regenerate ini sections; check `git status` after editor sessions.
 
+## Debugging (vs-debugger MCP)
+
+- MCP servers are installed packages, so root `.mcp.json` has no machine paths: `vsdebugmcp` (.NET tool `VsDebugMcp`), `cmd /c ue-mcp-server` (npm `ue-mcp-server`, `UE_PROJECT: "Proj"`). Install / update: `.claude/knowledge/tooling-mcp-servers.md`.
+- MCP server `vs-debugger` (VisualStudioMCP) drives the Visual Studio debugger via EnvDTE. Requires `Proj/Commander3D.sln` open in VS. Full workflow and tool list: @C:\Users\noani\Project\VisualStudioMCP\CLAUDE.md
+- Key rule: after asking the human to reproduce, call `wait_for_break` immediately in the same turn; never ask the user to "tell me when it stops". If it returns `running`, call it again.
+- To inspect variables, launch with `configuration="DebugGame Editor"`, `platform="Win64"`, `startupProject="Commander3D"` (Development Editor optimizes variables away). Prefer tracepoints; never leave temporary `UE_LOG` / `UE_DEBUG_BREAK` in the code after investigation.
+
+## Unreal Editor operation (unreal / unreal-tools MCP)
+
+- `unreal` (official MCP, HTTP localhost:8000, only while the editor runs) and `unreal-tools` (UnrealEngineMCP; launch/close editor, status, crash report) are registered in root `.mcp.json`. The ClaudeBridge plugin is in `Proj/Plugins/ClaudeBridge`.
+- Usage guide (generated): @Proj/CLAUDE.md. Start with `project_status`; launch with `editor_launch`. C++ build/debug is the `vs-debugger` MCP's job, not these.
+
 ## Progress
 
 Phase 0 done except 0-10 (GitHub Actions; `ci.yml` was created then lost, not committed).
