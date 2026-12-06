@@ -40,7 +40,8 @@ bool ACommanderBattleBoard::StartBattle()
 	{
 		return false;
 	}
-	ClearPieces(TilePieces); // a new battle may have another map
+	ClearPieces(TilePieces); // a new battle may have another map: rebuild the tiles
+	Redraw();
 	return true;
 }
 
