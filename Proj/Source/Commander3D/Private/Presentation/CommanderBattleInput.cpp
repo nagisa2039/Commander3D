@@ -1,0 +1,159 @@
+#include "Presentation/CommanderBattleInput.h"
+
+#include "Presentation/CommanderBattleController.h"
+
+namespace
+{
+	const FCommanderBattleUnitView* FindUnitAt(const TArray<FCommanderBattleUnitView>& Units, int32 X, int32 Y)
+	{
+		return Units.FindByPredicate([X, Y](const FCommanderBattleUnitView& Unit) { return Unit.X == X && Unit.Y == Y; });
+	}
+
+	const FCommanderBattleUnitView* FindUnit(const TArray<FCommanderBattleUnitView>& Units, int32 Id)
+	{
+		return Units.FindByPredicate([Id](const FCommanderBattleUnitView& Unit) { return Unit.Id == Id; });
+	}
+}
+
+void UCommanderBattleInput::SetController(UCommanderBattleController* InController)
+{
+	Controller = InController;
+	ClearSelection();
+}
+
+bool UCommanderBattleInput::ClickCell(int32 X, int32 Y)
+{
+	if (Controller == nullptr || !Controller->IsBattleRunning() || !Controller->IsPlayerPhase())
+	{
+		return false;
+	}
+	const TArray<FCommanderBattleUnitView> Units = Controller->GetUnits();
+	const FCommanderBattleUnitView* Clicked = FindUnitAt(Units, X, Y);
+	const FCommanderBattleUnitView* Selected = FindUnit(Units, SelectedUnit);
+	if (State != ECommanderInputState::Idle && Selected == nullptr)
+	{
+		ClearSelection(); // the selected unit is gone (e.g. fell); start over
+	}
+
+	switch (State)
+	{
+	case ECommanderInputState::Idle:
+		break; // handled below: pick a unit
+
+	case ECommanderInputState::UnitSelected:
+		if (Clicked != nullptr && Clicked->Id != SelectedUnit && Clicked->bPlayer && !Clicked->bHasActed)
+		{
+			break; // switch to another player unit (below)
+		}
+		if (Controller->MoveUnit(SelectedUnit, X, Y))
+		{
+			Select(SelectedUnit, ECommanderInputState::UnitMoved);
+			return true;
+		}
+		ClearSelection();
+		return true;
+
+	case ECommanderInputState::UnitMoved:
+		if (Clicked == nullptr)
+		{
+			return false;
+		}
+		if (Clicked->Id == SelectedUnit)
+		{
+			return WaitSelected();
+		}
+		if (!Clicked->bPlayer && Controller->GetAttackableTargets(SelectedUnit).Contains(Clicked->Id))
+		{
+			const bool bAttacked = Controller->AttackUnit(SelectedUnit, Clicked->Id);
+			if (bAttacked)
+			{
+				ClearSelection();
+			}
+			return bAttacked;
+		}
+		return false;
+	}
+
+	// Pick a player unit that can still act.
+	if (Clicked == nullptr || !Clicked->bPlayer || Clicked->bHasActed)
+	{
+		return false;
+	}
+	Select(Clicked->Id, Clicked->bHasMoved ? ECommanderInputState::UnitMoved : ECommanderInputState::UnitSelected);
+	return true;
+}
+
+bool UCommanderBattleInput::Cancel()
+{
+	if (State == ECommanderInputState::Idle)
+	{
+		return false;
+	}
+	ClearSelection();
+	return true;
+}
+
+bool UCommanderBattleInput::WaitSelected()
+{
+	if (Controller == nullptr || State == ECommanderInputState::Idle || !Controller->WaitUnit(SelectedUnit))
+	{
+		return false;
+	}
+	ClearSelection();
+	return true;
+}
+
+bool UCommanderBattleInput::OpenChestSelected()
+{
+	if (Controller == nullptr || State == ECommanderInputState::Idle || !Controller->OpenChest(SelectedUnit))
+	{
+		return false;
+	}
+	ClearSelection();
+	return true;
+}
+
+bool UCommanderBattleInput::EndPhase()
+{
+	if (Controller == nullptr)
+	{
+		return false;
+	}
+	ClearSelection();
+	return Controller->EndPlayerPhase();
+}
+
+void UCommanderBattleInput::Select(int32 UnitId, ECommanderInputState NewState)
+{
+	State = NewState;
+	SelectedUnit = UnitId;
+	Highlight.Reset();
+	if (NewState == ECommanderInputState::UnitSelected)
+	{
+		Highlight = Controller->GetMovableCells(UnitId);
+	}
+	else if (NewState == ECommanderInputState::UnitMoved)
+	{
+		const TArray<int32> Targets = Controller->GetAttackableTargets(UnitId);
+		for (const FCommanderBattleUnitView& Unit : Controller->GetUnits())
+		{
+			if (Targets.Contains(Unit.Id))
+			{
+				Highlight.Add(FIntPoint(Unit.X, Unit.Y));
+			}
+		}
+	}
+	OnSelectionChanged.Broadcast();
+}
+
+void UCommanderBattleInput::ClearSelection()
+{
+	const bool bChanged = State != ECommanderInputState::Idle || !Highlight.IsEmpty();
+	State = ECommanderInputState::Idle;
+	SelectedUnit = -1;
+	Highlight.Reset();
+	if (bChanged)
+	{
+		OnSelectionChanged.Broadcast();
+	}
+}
