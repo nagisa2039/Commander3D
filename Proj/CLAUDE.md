@@ -61,7 +61,9 @@
    `lastMcpToolCalls` に出ている呼び出しを、そのまま繰り返さない。
 
 ### 守ること
-- 保存・アセット削除・エディタの終了は、頼まれたときだけ行う。
+- このプロジェクトでは、作業に必要なアセットの保存は Claude が行ってよい(ルート `CLAUDE.md` のルール7)。アセット削除は頼まれたときだけ行う。
+- 公式ツールの `set_properties` の `values` は JSON の文字列。プロパティ名は `list_properties` の結果に合わせる(UMG のウィジェットは `text` などの小文字始まり)。
+- UMG の編集は `UMGToolSet.UMGToolSet`(`AddWidget`、`CompileWidgetBlueprint` など)を使う。親クラスの変更は `BlueprintTools.set_parent`、保存は `AssetTools.save_assets`。
 - 未保存の変更があるのにエディタを閉じるときは、必ず人間に確認する。
 - Python 実行の許可（`allow_python`）は、人間に頼まれたときだけ変更する。
 <!-- unreal-engine-mcp:end -->

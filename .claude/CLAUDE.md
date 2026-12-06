@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Environment and operating notes for Claude Code. Project rules live in the root `CLAUDE.md` (Japanese); read it first. This file is local-only (untracked).
+Environment and operating notes for Claude Code. Project rules live in the root `CLAUDE.md` (Japanese); read it first. This file is tracked.
 
 ## Hard rules
 
@@ -13,13 +13,12 @@ Environment and operating notes for Claude Code. Project rules live in the root 
 ## Layout
 
 - Git root: `Commander3D/`. UE project: `Proj/` (`Proj/Commander3D.uproject`). UE paths below are relative to `Proj/`.
-- Tracked outside `Proj/`: `.gitignore`, `.gitattributes`, `CLAUDE.md`, `docs/`.
-- Planned, not yet present: `Tests/Core/` (CMake+CTest), `Data/` (master data, location undecided).
+- Tracked outside `Proj/`: `.gitignore`, `.gitattributes`, `.mcp.json`, `CLAUDE.md`, `docs/`, `Tests/Core/` (CMake+CTest), `Tools/`.
+- Master data: `Proj/Content/Data/` (JSON).
 
 ## Modules
 
-- Existing: `Commander3D` (Primary Game Module, `Source/Commander3D/`). Only `IMPLEMENT_PRIMARY_GAME_MODULE` + `CoreMinimal.h`. No classes, no `Content/` assets, no tests.
-- Planned: `CommanderDomain` <- `CommanderApplication` <- `Commander3D`; `CommanderTests` (Editor-only).
+- `CommanderDomain` <- `CommanderApplication` <- `Commander3D` (Infrastructure + Presentation); `CommanderTests` (Editor-only Automation).
 - Domain/Application: standard C++ only. No `CoreMinimal.h`, `U/A/F` types, `TArray`, `FString`.
 - When adding a module, register it in `Commander3D.uproject` `Modules` and in both `Source/*.Target.cs` `ExtraModuleNames` (tests: Editor target only).
 - Details: `docs/architecture/overview.md`, `docs/domain/glossary.md`.
@@ -36,7 +35,10 @@ Environment and operating notes for Claude Code. Project rules live in the root 
 & "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\Proj\Commander3D.uproject"
 ```
 
-Tests (after `CommanderTests` exists, unverified): `UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>; Quit" -unattended -nullrhi`.
+Tests:
+- CTest (cmake is not on PATH; the script loads vcvars64 first): `Tools\RunCoreTests\run_core_tests.bat` (from the git root; builds into `.claude/temp/core-build`).
+- Automation (editor closed): `UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests Commander3D; Quit" -unattended -nullrhi -abslog=<git root>\.claude\temp\ue-test.log` (`Proj/Saved/Logs` is denied to Claude).
+- Domain purity: `python Tools/CheckDomainPurity/check_domain_purity.py`.
 
 ## Git state
 
@@ -46,7 +48,7 @@ Tests (after `CommanderTests` exists, unverified): `UnrealEditor-Cmd.exe <uproje
 - `*.sln` / `*.slnx` are untracked and ignored (generated). `.gitignore` anchors `/Proj/Build/`.
 - `.gitattributes`: LF for source/config/data, CRLF for `.bat/.sln/.slnx`, LFS for UE binaries and common art/audio/video. LFS 3.7.1 installed; `Proj/Content/Map/PL_Test.umap` is the first LFS-tracked file.
 - `.claude/` is tracked except scratch dirs (gitignored): `.claude/temp/`, `.claude/output/`.
-- Conventional Commits. One commit = one rule or one vertical slice. Keep refactor / feature / format / binary changes separate. Commit trailer: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- Conventional Commits. One commit = one rule or one vertical slice. Keep refactor / feature / format / binary changes separate. Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Config state
 
@@ -71,10 +73,9 @@ Tests (after `CommanderTests` exists, unverified): `UnrealEditor-Cmd.exe <uproje
 
 ## Progress
 
-Phase 0 done except 0-10 (GitHub Actions; `ci.yml` was created then lost, not committed).
-Phase 1 done except 3D display: `Grid`, `BattleMap`, `MapLoader`, `FMapJsonParser` (JSON -> `MapData`). Master data lives in `Proj/Content/Data/` (maps: `Data/Maps/*.json`).
-Details: `.claude/knowledge/`.
-Rule: after implementing, run CTest AND the UE build + Automation (`Commander3D.Wiring`). Commit messages in Japanese; add knowledge at commit time.
+Phases 0-8 (rules, data, campaign, save, battle presentation with cursor input) are done; 0-10 (CI) is open.
+Remaining work and its order: `docs/roadmap.md` (roadmap v2, 2026-12-06). Per-phase details: `.claude/knowledge/`.
+Rule: after implementing, run CTest, CheckDomainPurity, the UE build and Automation (`Commander3D`), and check in PIE when the screen changes. Commit messages in Japanese; add knowledge at commit time.
 
 ## Handover
 

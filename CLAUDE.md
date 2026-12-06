@@ -5,7 +5,8 @@ Commander3D: Unreal Engine 5.8 / C++ で作る3Dターン制SRPG(初代Fire Embl
 
 - 識別子は英語、ドキュメントとチャットは日本語。
 - UEプロジェクト本体は `Proj/`(`Proj/Commander3D.uproject`)。ビルド環境・コマンドは `.claude/CLAUDE.md` を参照。
-- 設計の詳細は `docs/architecture/overview.md`、用語は `docs/domain/glossary.md`。
+- 設計の詳細は `docs/architecture/overview.md`、用語は `docs/domain/glossary.md`、残りの実装計画は `docs/roadmap.md`。
+- 開発はすべて Claude が行う前提。Visual Studio(vs-debugger MCP)と Unreal Editor(unreal / unreal-tools MCP)も Claude が操作する。
 
 ## 開発ルール
 
@@ -15,7 +16,7 @@ Commander3D: Unreal Engine 5.8 / C++ で作る3Dターン制SRPG(初代Fire Embl
 4. **ルールはDomainに置く。** Actor / Component / UI / Blueprint は表示だけを担当し、ルールとCommand発行を書かない。PresentationはDomainが返すEventを再生する。
 5. **推測で抽象化しない。** 具体的な2つ目の用途が出るまで、インターフェースや汎用化を作らない。ダメージ式の事前インターフェース化、ECS、Event Sourcing、汎用ルールエンジン、DIコンテナは作らない。
 6. **例外を使わない。** 失敗は `Result` で返す。
-7. **`.uasset` / `.umap` を編集・生成しない。** バイナリアセットはエディタで扱う。
+7. **`.uasset` / `.umap` は Unreal Editor 上(MCP 経由を含む)でのみ作成・編集・保存する。** ファイルを直接書き換えない。エディタ操作は Undo スコープでまとめ、ログ(Warning 以上)と PIE で確かめる。バイナリの変更は別コミット(`chore(content)`)にする。
 8. **マスターデータは JSON/CSV。** `.uasset` にしない(AIが編集できる形式にする)。
 9. **テストを削除・無効化してエラーを消さない。** 失敗は原因を直す。
 10. **確認できていないことを推測で埋めない。** 調べていない点は「未確認」と書く。

@@ -10,41 +10,48 @@
 
 ## Bounded Context
 
-| Context | 責務 | 実装時期 |
+| Context | 責務 | 場所 |
 |---|---|---|
-| Battle(中核) | Grid、移動、ターン、攻撃、AI、勝敗 | 今 |
-| MasterData | クラス、武器、地形などの定義(読み取り専用) | 最小限で今 |
-| Roster | 永続キャラクター、レベル、経験値、所持品 | 後で |
-| Campaign | 章進行、マップ間引き継ぎ、セーブ | 後で |
+| Battle(中核) | Grid、移動、ターン、攻撃、アイテム、宝箱、店、AI、勝敗 | `CommanderDomain/Public/Battle`、`CommanderApplication/Public/Battle` |
+| MasterData | クラス、武器、アイテム、地形、マップ、章の定義(JSON、読み取り専用) | `Proj/Content/Data`、`Commander3D/.../Infrastructure`(パーサ) |
+| Roster | 永続キャラクター、レベル、経験値、所持品、所持金、難易度 | `CommanderDomain/Public/Roster` |
+| Campaign | 章の進行、準備(出撃・買い物)、セーブ・ロード | `CommanderApplication/Public/Battle/Campaign.h`、`Preparation.h`、`Infrastructure/SaveStorage` |
 
-当面はフォルダと namespace で分け、UEモジュールは分割しない。
+Context はフォルダと namespace で分け、UEモジュールは層ごとに分ける(下記)。
 
 ## 主な型
 
-- Aggregate: `Battle`(マップ、ユニット、ターン/フェーズを含む)
+- Aggregate: `Battle`(マップ、ユニット、ターン/フェーズ、宝箱、店を含む)
 - Entity: `BattleUnit`
-- Value Object: `GridCoord`、`UnitId`、`Hp`、`Stats`、`WeaponSpec`、`Damage` など
-- Domain Service: `MovementRangeCalculator`、`AttackRangeCalculator`、`CombatResolver`、`TurnProgression`、`VictoryConditionEvaluator`、`IRandomSource`
-- Application: `BattleSession` ファサード。Command(`MoveUnit`、`AttackUnit`、`WaitUnit`、`EndPhase` など)、Query、`Result<Events>`
-- 敵AIは後で実装する。プレイヤーと同じ Command 経路を使う。
+- Value Object: `GridCoord`、`UnitId`、`Stats`、`Weapon`、`Item` など
+- Domain の計算: 移動範囲(`MovementRange.h`)、戦闘(`Combat.h`)、成長(`Progression.h`)、勝敗(`VictoryCondition.h`)、乱数(`IRandomSource`)
+- Application: `BattleSession` ファサード。`BattleCommand`(13種)を受けて `Result<BattleEvent 列>` を返す。`EnemyAi` は同じ Command 経路を使う。`Campaign` / `Preparation` が章の進行と準備を担う。
 
-## UEモジュール(予定)
+## UEモジュール
 
 ```
-CommanderDomain(UE依存なし)
-   ← CommanderApplication
-      ← Commander3D(Infrastructure + Presentation + Adapters)
-CommanderTests(Editor専用)
+CommanderDomain(UE依存なし、ヘッダのみ)
+   ← CommanderApplication(UE依存なし、ヘッダのみ)
+      ← Commander3D(Infrastructure: JSON・セーブ / Presentation: サブシステム・コントローラ・アクター・UI)
+CommanderTests(Editor専用、Automation)
 ```
 
-現状は `Commander3D` のみ存在する。
+## Presentation の構成
+
+- `UCommanderCampaignSubsystem`: Blueprint / UI から Campaign・Preparation を呼ぶ入口。
+- `UCommanderBattleController`: 1戦闘を進める。BattleSession へ Command を渡し、View 構造体と Event(ログ)を返す。
+- `UCommanderBattleInput`: カーソルと選択状態(UI 状態のみ、ルールなし)。
+- `ACommanderBattleBoard`: 盤面の描画(当面はエンジンの基本形状)。
+- `ACommanderPlayerController` / `ACommanderBattleGameMode`: 入力・カメラ・起動。
+- UI: C++ の `UUserWidget` 派生クラスに表示ロジックを置き、WBP はレイアウトだけを持つ(`BindWidget`)。選べる行動や予測値などの判断は Domain / Application の Query から取る。
 
 ## テスト方針
 
 - Domain / Application: CMake + CTest(UE不要、`Tests/Core`)
-- Infrastructure: UE Automation Test
+- Infrastructure / Presentation: UE Automation Test(`Commander3D.*`)
+- 画面: PIE をコンソールコマンド(`Commander*`)で操作して確認する。
 
-## 前提(未確認・要確認)
+## 前提
 
 - 正方形グリッドで論理的には2D。高低差は地形属性。
 - シングルプレイ専用、1マップ数十ユニットまで。
